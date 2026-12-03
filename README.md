@@ -200,7 +200,7 @@ git show v1.0.0
 
 ## CI/CD
 
-Workflow `.github/workflows/build.yml` запускается при изменении входов сборки в `main`, при пушах тегов `v*` и вручную через `workflow_dispatch`. Ветка `practice-5` не входит в триггеры и остаётся архивной. Каждый запуск проверяет Ruff на `windows-latest`, собирает `Office_Tweaks.exe` и загружает артефакт. Запуск для `main` определяет и публикует следующий тег; последующий tag-trigger собирает именно этот тег и создаёт GitHub Release без повторного создания `fix.N`.
+Workflow `.github/workflows/build.yml` запускается при изменении входов сборки в `main`, при пушах тегов `v*` и вручную через `workflow_dispatch`. Ветка `practice-5` не входит в триггеры и остаётся архивной. Каждый запуск проверяет Ruff на `windows-latest`, собирает `Office_Tweaks.exe` и загружает артефакт. Запуск для `main` определяет и публикует следующий тег, после чего создаёт GitHub Release в том же job. Это важно: пуш тега через `GITHUB_TOKEN` не запускает второй workflow. Отдельный tag-trigger используется для вручную опубликованных тегов и `workflow_dispatch`; повторный запуск обновляет EXE существующего релиза через `gh release upload --clobber`.
 
 Версия и тег определяются автоматически по `project.version` в `pyproject.toml` и существующим тегам:
 

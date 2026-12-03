@@ -99,7 +99,6 @@ jobs:
           git push origin "$TAG"
 
       - name: Create GitHub Release
-        if: github.ref_type == 'tag'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -112,6 +111,10 @@ jobs:
             title="${TAG#v}"
           fi
 
-          gh release create "$TAG" Office_Tweaks.exe \
-            --generate-notes \
-            --title "$title"
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" Office_Tweaks.exe --clobber
+          else
+            gh release create "$TAG" Office_Tweaks.exe \
+              --generate-notes \
+              --title "$title"
+          fi
