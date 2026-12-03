@@ -15,12 +15,12 @@ from rich.console import Console
 from rich.progress import track
 from rich.table import Table
 
-from .compressor import compress_image
-from .converters import convert_docx_to_pdf, convert_pdf_to_docx
-from .exceptions import OfficeTweaksError
-from .fs_manager import DeletionPreview, FileCriterion, delete_files, find_files
+from .lib.compressor import compress_image
+from .lib.converters import convert_docx_to_pdf, convert_pdf_to_docx
+from .lib.exceptions import OfficeTweaksError
+from .lib.fs import DeletionPreview, FileCriterion, delete_files, find_files
+from .lib.utils import configure_logging, create_backups
 from .tui import main as tui_main
-from .utils import configure_logging, create_backups
 
 type FileOperation = Callable[[Path], Path]
 type FileSelection = Path | Literal["all"] | None

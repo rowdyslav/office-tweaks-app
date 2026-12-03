@@ -7,7 +7,7 @@ from pathlib import Path
 from PIL import Image, ImageOps, ImageSequence
 
 from .exceptions import ImageCompressionError
-from .fs_manager import validate_directory
+from .fs import validate_directory
 
 type ProgressCallback = Callable[[int, int], None]
 

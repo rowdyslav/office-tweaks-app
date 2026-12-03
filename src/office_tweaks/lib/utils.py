@@ -9,7 +9,7 @@ from pathlib import Path
 from shutil import copy2
 
 from .exceptions import OfficeTweaksError
-from .fs_manager import validate_directory
+from .fs import validate_directory
 
 type ProgressCallback = Callable[[int, int], None]
 

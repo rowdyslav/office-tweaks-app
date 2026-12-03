@@ -26,10 +26,10 @@ from textual.widgets import (
     TabPane,
 )
 
-from .compressor import IMAGE_EXTENSIONS, CompressionReport, compress_images
-from .converters import convert_docx_to_pdfs, convert_pdfs_to_docx
-from .exceptions import OfficeTweaksError
-from .fs_manager import (
+from .lib.compressor import IMAGE_EXTENSIONS, CompressionReport, compress_images
+from .lib.converters import convert_docx_to_pdfs, convert_pdfs_to_docx
+from .lib.exceptions import OfficeTweaksError
+from .lib.fs import (
     DeletionPreview,
     FileCriterion,
     FileInfo,
@@ -38,7 +38,7 @@ from .fs_manager import (
     list_files,
     validate_directory,
 )
-from .utils import (
+from .lib.utils import (
     AppConfig,
     configure_logging,
     create_backups,

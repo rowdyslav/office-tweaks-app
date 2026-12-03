@@ -66,7 +66,7 @@ uv run office-tweaks --delete --delete-mode extension --delete-pattern tmp --del
 .\Office_Tweaks.exe --delete --delete-mode contains --delete-pattern _old --delete-dir C:\Data\Scratch
 ```
 
-CLI использует те же функции `converters.py`, `compressor.py`, `fs_manager.py` и `utils.py`, что и TUI. Резервные копии, имена результатов и отчёты не различаются между режимами.
+CLI использует те же функции `lib/converters.py`, `lib/compressor.py`, `lib/fs.py` и `lib/utils.py`, что и TUI. Резервные копии, имена результатов и отчёты не различаются между режимами.
 
 ## Конвертация документов
 
@@ -156,19 +156,21 @@ PyCrucible встраивает проект и `uv` в один исполня�
 
 ```text
 src/office_tweaks/
-├── __init__.py       # Публичный API и версия
+├── __init__.py       # Публичный API пакета
 ├── __main__.py       # Общий модульный entrypoint
-├── cli_parser.py     # Cyclopts CLI, валидация и Rich-сводки
-├── tui.py            # Textual-приложение, workers и модальное окно
+├── cli.py            # Cyclopts CLI, валидация и Rich-сводки
+├── tui.py            # Textual-приложение, workers и модальные окна
 ├── styles.tcss       # Внешние стили интерфейса
-├── fs_manager.py     # Каталоги, поиск и безопасное удаление
-├── converters.py     # PDF ↔ DOCX и каскадный DOCX → PDF
-├── compressor.py     # Pillow, пакетное сжатие и отчёт
-├── utils.py          # Журнал, config.json и резервные копии
-└── exceptions.py     # Иерархия ошибок приложения
+└── lib/
+    ├── __init__.py   # Внутренний сервисный пакет
+    ├── fs.py         # Каталоги, поиск и безопасное удаление
+    ├── converters.py # PDF ↔ DOCX и каскадный DOCX → PDF
+    ├── compressor.py # Pillow, пакетное сжатие и отчёт
+    ├── utils.py      # Журнал, config.json и резервные копии
+    └── exceptions.py # Иерархия ошибок приложения
 ```
 
-`fs_manager.py`, `converters.py` и `compressor.py` не зависят от Textual. TUI вызывает их в thread workers, обновляет прогресс потокобезопасно и превращает ожидаемые ошибки в уведомления.
+`lib/fs.py`, `lib/converters.py` и `lib/compressor.py` не зависят от Textual и Cyclopts. `cli.py` и `tui.py` обращаются к одним и тем же сервисам из `lib/`, поэтому файловая логика не дублируется.
 
 ## Проверка качества
 
