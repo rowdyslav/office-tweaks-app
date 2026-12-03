@@ -3,6 +3,10 @@ Screen {
     color: $text;
 }
 
+HeaderIcon {
+    display: none;
+}
+
 #body {
     padding: 0 1;
 }

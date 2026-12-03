@@ -1,6 +1,6 @@
-"""Модульный запуск Office_Tweaks."""
+"""Точка входа для модульного запуска и PyCrucible."""
 
-from .tui import main
+from office_tweaks.tui import main
 
 if __name__ == "__main__":
     main()

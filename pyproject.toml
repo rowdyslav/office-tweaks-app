@@ -1,11 +1,9 @@
 [project]
 name = "office-tweaks"
-version = "0.1.0"
+version = "1.0.0"
 description = "Интерактивная TUI-утилита файловых операций"
 readme = "README.md"
-authors = [
-    { name = "Горетов Сергей Сергеевич" }
-]
+authors = [{ name = "Горетов Сергей Сергеевич" }]
 requires-python = ">=3.15.2"
 dependencies = [
     "docx2pdf>=0.1.8",
@@ -24,12 +22,19 @@ requires = ["uv_build>=0.9.6,<0.10.0"]
 build-backend = "uv_build"
 
 [dependency-groups]
-dev = [
-    "ruff>=0.17.6",
-]
+dev = ["ruff>=0.17.6"]
 
 [tool.ruff]
 target-version = "py315"
 
 [tool.ruff.lint.per-file-ignores]
 "src/office_tweaks/tui.py" = ["BLE001"]
+
+[tool.pycrucible]
+entrypoint = "src/office_tweaks/__main__.py"
+
+[tool.pycrucible.options]
+extract_to_temp = true
+
+[tool.pycrucible.patterns]
+include = ["README.md", "src/**/*.py", "src/**/*.tcss"]
