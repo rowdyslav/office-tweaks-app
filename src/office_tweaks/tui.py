@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from importlib.resources import files
+from logging import getLogger
 from pathlib import Path
 from typing import ClassVar
 
@@ -12,6 +13,7 @@ from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import (
     Button,
+    Checkbox,
     DataTable,
     Footer,
     Header,
@@ -35,6 +37,15 @@ from .fs_manager import (
     find_files,
     list_files,
     validate_directory,
+)
+from .utils import (
+    AppConfig,
+    configure_logging,
+    create_backups,
+    list_backups,
+    load_config,
+    restore_backups,
+    save_config,
 )
 
 type ProgressCallback = Callable[[int, int], None]
@@ -78,6 +89,44 @@ class DeleteConfirmationScreen(ModalScreen[bool]):
         self.dismiss(False)
 
 
+class RestoreConfirmationScreen(ModalScreen[bool]):
+    """Подтверждает восстановление и замену одноимённых файлов."""
+
+    BINDINGS: ClassVar[list[Binding]] = [Binding("escape", "cancel", "Отмена")]
+
+    def __init__(self, backups: tuple[Path, ...]) -> None:
+        super().__init__()
+        self.backups = backups
+
+    def compose(self) -> ComposeResult:
+        """Показывает файлы, которые будут восстановлены из backup."""
+        names = "\n".join(path.name for path in self.backups)
+        with Vertical(id="restore-dialog"):
+            yield Label("Восстановление из backup/", id="restore-title")
+            yield Static(
+                f"Файлов: {len(self.backups)}\n"
+                "Одноимённые файлы в рабочем каталоге будут заменены."
+            )
+            yield VerticalScroll(Static(names), id="restore-files")
+            with Horizontal(classes="dialog-buttons"):
+                yield Button("Восстановить", variant="warning", id="confirm-restore")
+                yield Button("Отмена", variant="primary", id="cancel-restore")
+
+    @on(Button.Pressed, "#confirm-restore")
+    def _confirm(self) -> None:
+        """Подтверждает восстановление выбранного набора копий."""
+        self.dismiss(True)
+
+    @on(Button.Pressed, "#cancel-restore")
+    def _cancel(self) -> None:
+        """Закрывает окно без восстановления."""
+        self.dismiss(False)
+
+    def action_cancel(self) -> None:
+        """Отменяет восстановление клавишей Escape."""
+        self.dismiss(False)
+
+
 class OfficeTweaksApp(App[None]):
     """TUI-приложение для документов, изображений и файловых операций."""
 
@@ -91,7 +140,11 @@ class OfficeTweaksApp(App[None]):
 
     def __init__(self) -> None:
         super().__init__()
-        self.current_directory = Path.cwd()
+        self._config = load_config()
+        self._operation_logger = getLogger("office_tweaks.tui")
+        self.current_directory = self._config.last_directory
+        self._quality = self._config.quality
+        self._backup_enabled = self._config.backup_enabled
         self._files: tuple[FileInfo, ...] = ()
         self._selected: set[Path] = set()
         self._busy = False
@@ -127,6 +180,18 @@ class OfficeTweaksApp(App[None]):
                         yield Button(
                             "Снять выделение", id="clear-selection", classes="operation"
                         )
+                    with Horizontal(classes="settings-row"):
+                        yield Checkbox(
+                            "Создавать резервные копии в backup/",
+                            value=self._backup_enabled,
+                            id="backup-enabled",
+                        )
+                        yield Button(
+                            "Восстановить из backup/",
+                            id="restore-backups",
+                            classes="operation",
+                            variant="warning",
+                        )
                 with TabPane("PDF ↔ DOCX", id="documents"):
                     yield Static(
                         "Результаты сохраняются рядом с исходными документами."
@@ -149,8 +214,10 @@ class OfficeTweaksApp(App[None]):
                         "Копии сохраняются в compressed/. Масштаб 0.5 уменьшит стороны вдвое."
                     )
                     with Horizontal(classes="settings-row"):
-                        yield Label("Качество 1–95", classes="field-label")
-                        yield Input("80", id="quality-input", type="integer")
+                        yield Label("Качество 1–100", classes="field-label")
+                        yield Input(
+                            str(self._quality), id="quality-input", type="integer"
+                        )
                         yield Label("Масштаб", classes="field-label")
                         yield Input(
                             "1.0", id="scale-input", placeholder="Например, 0.5"
@@ -200,6 +267,43 @@ class OfficeTweaksApp(App[None]):
         table.add_column("Изменён", key="modified")
         self._refresh_files()
 
+    def save_configuration(self, notify: bool = True) -> None:
+        """Сохраняет каталог, качество и настройку резервного копирования."""
+        self._config = AppConfig(
+            self.current_directory, self._quality, self._backup_enabled
+        )
+        try:
+            save_config(self._config)
+        except OfficeTweaksError as error:
+            if notify:
+                self._report_error(str(error))
+
+    def _persist_configuration(self) -> None:
+        """Сохраняет изменённые настройки и показывает ошибку записи."""
+        self.save_configuration()
+
+    @on(Checkbox.Changed, "#backup-enabled")
+    def _backup_changed(self, event: Checkbox.Changed) -> None:
+        """Применяет и сохраняет режим резервного копирования."""
+        self._backup_enabled = event.value
+        self._persist_configuration()
+
+    @on(Input.Changed, "#quality-input")
+    def _quality_changed(self, event: Input.Changed) -> None:
+        """Сохраняет каждое новое корректное значение качества."""
+        try:
+            quality = int(event.value)
+        except ValueError:
+            return
+        if 1 <= quality <= 100:
+            self._quality = quality
+            self._persist_configuration()
+
+    def _report_error(self, message: str) -> None:
+        """Записывает синхронную ошибку в журнал и уведомление."""
+        self._operation_logger.error(message)
+        self.notify(message, severity="error")
+
     @staticmethod
     def format_size(size: int) -> str:
         """Форматирует байты в компактную запись с двоичными единицами."""
@@ -214,7 +318,7 @@ class OfficeTweaksApp(App[None]):
         try:
             self._files = list_files(self.current_directory)
         except OfficeTweaksError as error:
-            self.notify(str(error), severity="error")
+            self._report_error(str(error))
             return
         existing = {info.path for info in self._files}
         self._selected.intersection_update(existing)
@@ -255,11 +359,12 @@ class OfficeTweaksApp(App[None]):
         try:
             self.current_directory = validate_directory(directory)
         except OfficeTweaksError as error:
-            self.notify(str(error), severity="error")
+            self._report_error(str(error))
             return
         self._selected.clear()
         self.query_one("#directory-input", Input).value = str(self.current_directory)
         self._refresh_files()
+        self._persist_configuration()
 
     @on(Input.Submitted, "#directory-input")
     def _directory_submitted(self) -> None:
@@ -286,6 +391,8 @@ class OfficeTweaksApp(App[None]):
                 self._start_compression()
             case "preview-deletion":
                 self._preview_deletion()
+            case "restore-backups":
+                self._preview_restore()
 
     def action_refresh(self) -> None:
         """Перечитывает содержимое рабочего каталога."""
@@ -308,42 +415,54 @@ class OfficeTweaksApp(App[None]):
         if not paths:
             self._no_files("PDF")
             return
-        self._start_operation(lambda progress: self._pdf_task(paths, progress))
+        self._start_operation(
+            lambda progress: self._pdf_task(paths, progress, self._backup_enabled)
+        )
 
-    def _pdf_task(self, paths: tuple[Path, ...], progress: ProgressCallback) -> str:
+    def _pdf_task(
+        self, paths: tuple[Path, ...], progress: ProgressCallback, backup: bool
+    ) -> str:
+        backups = create_backups(paths) if backup else ()
         outputs = convert_pdfs_to_docx(paths, progress=progress)
-        return f"Создано DOCX: {len(outputs)}"
+        return f"Создано DOCX: {len(outputs)} | Резервных копий: {len(backups)}"
 
     def _start_docx_conversion(self) -> None:
         paths = self._paths_for_operation(frozenset({".docx"}))
         if not paths:
             self._no_files("DOCX")
             return
-        self._start_operation(lambda progress: self._docx_task(paths, progress))
+        self._start_operation(
+            lambda progress: self._docx_task(paths, progress, self._backup_enabled)
+        )
 
-    def _docx_task(self, paths: tuple[Path, ...], progress: ProgressCallback) -> str:
+    def _docx_task(
+        self, paths: tuple[Path, ...], progress: ProgressCallback, backup: bool
+    ) -> str:
+        backups = create_backups(paths) if backup else ()
         outputs = convert_docx_to_pdfs(paths, progress=progress)
-        return f"Создано PDF: {len(outputs)}"
+        return f"Создано PDF: {len(outputs)} | Резервных копий: {len(backups)}"
 
     def _start_compression(self) -> None:
         paths = self._paths_for_operation(IMAGE_EXTENSIONS)
         if not paths:
-            self._no_files("JPEG, PNG, WEBP")
+            self._no_files("JPEG, PNG, WEBP, GIF")
             return
         try:
             quality = int(self.query_one("#quality-input", Input).value)
             scale_text = self.query_one("#scale-input", Input).value.strip()
             scale = float(scale_text) if scale_text else None
-            if not 1 <= quality <= 95 or scale is not None and not 0 < scale <= 1:
+            if not 1 <= quality <= 100 or scale is not None and not 0 < scale <= 1:
                 raise ValueError
         except ValueError:
-            self.notify(
-                "Качество должно быть 1–95, масштаб — от 0 до 1 или пустым",
-                severity="error",
+            self._report_error(
+                "Качество должно быть 1–100, масштаб — от 0 до 1 или пустым"
             )
             return
+        self._quality = quality
         self._start_operation(
-            lambda progress: self._compression_task(paths, quality, scale, progress)
+            lambda progress: self._compression_task(
+                paths, quality, scale, progress, self._backup_enabled
+            )
         )
 
     def _compression_task(
@@ -352,9 +471,11 @@ class OfficeTweaksApp(App[None]):
         quality: int,
         scale: float | None,
         progress: ProgressCallback,
+        backup: bool,
     ) -> str:
+        backups = create_backups(paths) if backup else ()
         report = compress_images(paths, quality, scale, progress)
-        return self._compression_message(report)
+        return f"{self._compression_message(report)} | Резервных копий: {len(backups)}"
 
     @staticmethod
     def _compression_message(report: CompressionReport) -> str:
@@ -369,7 +490,7 @@ class OfficeTweaksApp(App[None]):
         try:
             preview = find_files(self.current_directory, str(criterion), value)
         except OfficeTweaksError as error:
-            self.notify(str(error), severity="error")
+            self._report_error(str(error))
             return
         if not preview.files:
             self.notify("По критерию ничего не найдено", severity="warning")
@@ -387,10 +508,39 @@ class OfficeTweaksApp(App[None]):
         else:
             self._update_status("Удаление отменено")
 
-    @staticmethod
-    def _deletion_task(preview: DeletionPreview, progress: ProgressCallback) -> str:
+    def _deletion_task(
+        self, preview: DeletionPreview, progress: ProgressCallback
+    ) -> str:
         deleted = delete_files(preview, progress)
+        for result in deleted:
+            self._operation_logger.info(result.status)
         return f"Удалено файлов: {len(deleted)}"
+
+    def _preview_restore(self) -> None:
+        """Показывает набор резервных копий перед восстановлением."""
+        try:
+            backups = list_backups(self.current_directory)
+        except OfficeTweaksError as error:
+            self._report_error(str(error))
+            return
+        if not backups:
+            self.notify("В каталоге backup/ нет файлов", severity="warning")
+            return
+        self.push_screen(
+            RestoreConfirmationScreen(backups), callback=self._restore_confirmed
+        )
+
+    def _restore_confirmed(self, confirmed: bool) -> None:
+        """Запускает восстановление только после подтверждения."""
+        if confirmed:
+            self._start_operation(self._restore_task)
+        else:
+            self._update_status("Восстановление отменено")
+
+    def _restore_task(self, progress: ProgressCallback) -> str:
+        """Восстанавливает копии текущего каталога в фоновом worker."""
+        restored = restore_backups(self.current_directory, progress)
+        return f"Восстановлено файлов: {len(restored)}"
 
     def _set_busy(self, busy: bool) -> None:
         self._busy = busy
@@ -420,8 +570,10 @@ class OfficeTweaksApp(App[None]):
         try:
             message = operation(self._thread_progress)
         except OfficeTweaksError as error:
+            self._operation_logger.error("Операция завершилась ошибкой: %s", error)
             self.call_from_thread(self._operation_failed, str(error))
         except Exception as error:
+            self._operation_logger.exception("Непредвиденная ошибка операции")
             self.call_from_thread(
                 self._operation_failed,
                 f"Непредвиденная ошибка: {type(error).__name__}: {error}",
@@ -430,6 +582,7 @@ class OfficeTweaksApp(App[None]):
             self.call_from_thread(self._operation_succeeded, message)
 
     def _operation_succeeded(self, message: str) -> None:
+        self._operation_logger.info("Операция выполнена: %s", message)
         self._set_busy(False)
         self._selected.clear()
         self._refresh_files()
@@ -445,4 +598,14 @@ class OfficeTweaksApp(App[None]):
 
 def main() -> None:
     """Запускает приложение Office_Tweaks."""
-    OfficeTweaksApp().run()
+    logger = configure_logging()
+    logger.info("Запуск приложения Office_Tweaks")
+    app = OfficeTweaksApp()
+    try:
+        app.run()
+    except Exception:
+        logger.exception("Критическая ошибка приложения")
+        raise
+    finally:
+        app.save_configuration(notify=False)
+        logger.info("Завершение приложения Office_Tweaks")

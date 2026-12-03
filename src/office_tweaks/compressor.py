@@ -4,14 +4,14 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
-from PIL import Image, ImageOps
+from PIL import Image, ImageOps, ImageSequence
 
 from .exceptions import ImageCompressionError
 from .fs_manager import validate_directory
 
 type ProgressCallback = Callable[[int, int], None]
 
-IMAGE_EXTENSIONS = frozenset({".jpg", ".jpeg", ".png", ".webp"})
+IMAGE_EXTENSIONS = frozenset({".jpg", ".jpeg", ".png", ".webp", ".gif"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,8 +41,12 @@ class CompressionReport:
 
 
 def _validate_options(quality: int, scale: float | None) -> None:
-    if not 1 <= quality <= 95:
-        raise ImageCompressionError("Качество должно находиться в диапазоне от 1 до 95")
+    if (
+        isinstance(quality, bool)
+        or not isinstance(quality, int)
+        or not 1 <= quality <= 100
+    ):
+        raise ImageCompressionError("Качество должно быть целым числом от 1 до 100")
     if scale is not None and not 0 < scale <= 1:
         raise ImageCompressionError("Масштаб должен быть больше 0 и не больше 1")
 
@@ -56,9 +60,41 @@ def _validate_source(source: Path) -> Path:
         ) from error
     if not resolved.is_file() or resolved.suffix.casefold() not in IMAGE_EXTENSIONS:
         raise ImageCompressionError(
-            f"Ожидалось изображение JPEG, PNG или WEBP: {source}"
+            f"Ожидалось изображение JPEG, PNG, WEBP или GIF: {source}"
         )
     return resolved
+
+
+def _resize_image(image: Image.Image, scale: float | None) -> Image.Image:
+    """Уменьшает стороны изображения с качественной передискретизацией."""
+    if scale is None or scale == 1:
+        return image
+    dimensions = tuple(max(1, round(size * scale)) for size in image.size)
+    return image.resize(dimensions, Image.Resampling.LANCZOS)
+
+
+def _save_gif(opened: Image.Image, destination: Path, scale: float | None) -> None:
+    """Сохраняет GIF, включая все кадры, задержки и цикл анимации."""
+    frames: list[Image.Image] = []
+    durations: list[int] = []
+    disposals: list[int] = []
+    for frame in ImageSequence.Iterator(opened):
+        durations.append(frame.info.get("duration", opened.info.get("duration", 100)))
+        disposals.append(getattr(frame, "disposal_method", 2))
+        frames.append(_resize_image(frame.convert("RGBA"), scale))
+    animated = len(frames) > 1 and any(
+        frame.tobytes() != frames[0].tobytes() for frame in frames[1:]
+    )
+    frames[0].save(
+        destination,
+        format="GIF",
+        save_all=animated,
+        append_images=frames[1:] if animated else [],
+        optimize=True,
+        loop=opened.info.get("loop", 0),
+        duration=durations if animated else durations[0],
+        disposal=disposals if animated else disposals[0],
+    )
 
 
 def compress_image(source: Path, quality: int = 80, scale: float | None = None) -> Path:
@@ -72,24 +108,29 @@ def compress_image(source: Path, quality: int = 80, scale: float | None = None) 
         ".jpeg": "JPEG",
         ".png": "PNG",
         ".webp": "WEBP",
+        ".gif": "GIF",
     }[resolved.suffix.casefold()]
     try:
         destination_directory.mkdir(exist_ok=True)
         with Image.open(resolved) as opened:
-            image = ImageOps.exif_transpose(opened)
-            if scale is not None and scale < 1:
-                dimensions = tuple(max(1, round(size * scale)) for size in image.size)
-                image = image.resize(dimensions, Image.Resampling.LANCZOS)
-            options: dict[str, int | bool]
-            if image_format == "JPEG":
-                if image.mode != "RGB":
-                    image = image.convert("RGB")
-                options = {"quality": quality, "optimize": True, "progressive": True}
-            elif image_format == "PNG":
-                options = {"optimize": True, "compress_level": 9}
+            if image_format == "GIF":
+                _save_gif(opened, destination, scale)
             else:
-                options = {"quality": quality, "method": 6}
-            image.save(destination, format=image_format, **options)
+                image = _resize_image(ImageOps.exif_transpose(opened), scale)
+                options: dict[str, int | bool]
+                if image_format == "JPEG":
+                    if image.mode != "RGB":
+                        image = image.convert("RGB")
+                    options = {
+                        "quality": quality,
+                        "optimize": True,
+                        "progressive": True,
+                    }
+                elif image_format == "PNG":
+                    options = {"optimize": True, "compress_level": 9}
+                else:
+                    options = {"quality": quality, "method": 6}
+                image.save(destination, format=image_format, **options)
     except Exception as error:
         raise ImageCompressionError(f"Не удалось сжать {resolved}: {error}") from error
     return destination

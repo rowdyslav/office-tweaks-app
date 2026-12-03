@@ -28,6 +28,15 @@ class FileInfo:
 
 
 @dataclass(frozen=True, slots=True)
+class DeletionResult:
+    """Подробный статус одного удалённого файла."""
+
+    path: Path
+    size: int
+    status: str
+
+
+@dataclass(frozen=True, slots=True)
 class DeletionPreview:
     """Неизменяемый список файлов, предложенных к удалению."""
 
@@ -118,24 +127,27 @@ def find_files(
 
 def delete_files(
     preview: DeletionPreview, progress: ProgressCallback | None = None
-) -> tuple[Path, ...]:
-    """Удаляет только обычные файлы из ранее подтверждённого предпросмотра."""
+) -> tuple[DeletionResult, ...]:
+    """Удаляет предпросмотренные файлы и возвращает статус каждого удаления."""
     directory = validate_directory(preview.directory)
-    candidates = tuple(info.path for info in preview.files)
-    if any(path.parent != directory for path in candidates):
+    candidates = preview.files
+    if any(info.path.parent != directory for info in candidates):
         raise OfficeTweaksError("Предпросмотр содержит файл вне рабочего каталога")
-    for path in candidates:
-        if path.is_symlink() or not path.is_file():
-            raise OfficeTweaksError(f"Файл изменился или недоступен: {path}")
+    for info in candidates:
+        if info.path.is_symlink() or not info.path.is_file():
+            raise OfficeTweaksError(f"Файл изменился или недоступен: {info.path}")
 
-    deleted: list[Path] = []
+    deleted: list[DeletionResult] = []
     total = len(candidates)
-    for path in candidates:
+    for info in candidates:
         try:
-            path.unlink()
+            info.path.unlink()
         except OSError as error:
-            raise OfficeTweaksError(f"Не удалось удалить {path}: {error}") from error
-        deleted.append(path)
+            raise OfficeTweaksError(
+                f"Не удалось удалить {info.path}: {error}"
+            ) from error
+        status = f"Удалён файл {info.path}; размер {info.size} байт"
+        deleted.append(DeletionResult(info.path, info.size, status))
         if progress is not None:
             progress(len(deleted), total)
     return tuple(deleted)

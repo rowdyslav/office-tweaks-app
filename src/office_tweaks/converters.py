@@ -37,12 +37,12 @@ def _destination_for(source: Path, extension: str) -> Path:
     destination = source.with_suffix(extension)
     if not destination.exists():
         return destination
-    candidate = source.with_name(f"{source.stem}_converted{extension}")
-    counter = 2
-    while candidate.exists():
-        candidate = source.with_name(f"{source.stem}_converted_{counter}{extension}")
+    counter = 1
+    while True:
+        candidate = source.with_name(f"{source.stem}_{counter}{extension}")
+        if not candidate.exists():
+            return candidate
         counter += 1
-    return candidate
 
 
 def convert_pdf_to_docx(source: Path) -> Path:

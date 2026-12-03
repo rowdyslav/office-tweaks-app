@@ -36,7 +36,7 @@ Screen {
 }
 
 #operations {
-    height: 17;
+    height: 20;
     border: round $panel;
     margin-bottom: 1;
 }
@@ -65,6 +65,12 @@ TabPane {
     margin-right: 1;
 }
 
+.settings-row Checkbox {
+    width: 1fr;
+    margin-right: 1;
+    padding-top: 1;
+}
+
 #compress-images,
 #preview-deletion {
     margin-top: 1;
@@ -85,11 +91,13 @@ TabPane {
     color: $text-muted;
 }
 
-DeleteConfirmationScreen {
+DeleteConfirmationScreen,
+RestoreConfirmationScreen {
     align: center middle;
 }
 
-#delete-dialog {
+#delete-dialog,
+#restore-dialog {
     width: 90;
     max-width: 95%;
     height: 80%;
@@ -98,13 +106,15 @@ DeleteConfirmationScreen {
     border: thick $error;
 }
 
-#delete-title {
+#delete-title,
+#restore-title {
     text-style: bold;
     color: $error;
     margin-bottom: 1;
 }
 
-#delete-files {
+#delete-files,
+#restore-files {
     height: 1fr;
     margin: 1 0;
     padding: 1;
