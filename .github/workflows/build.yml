@@ -1,0 +1,103 @@
+name: Windows CI/CD
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "src/**"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".python-version"
+      - ".github/workflows/build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-exe:
+    name: Ruff, versioning and Office_Tweaks.exe
+    runs-on: windows-latest
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+
+      - name: Install Python 3.15
+        run: uv python install 3.15
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Check Ruff
+        run: uv run ruff check .
+
+      - name: Check formatting
+        run: uv run ruff format --check .
+
+      - name: Determine version and tag
+        id: verinfo
+        shell: bash
+        run: |
+          base_version="$(uv run python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")"
+          base_tag="v${base_version}"
+
+          if git show-ref --tags --verify --quiet "refs/tags/${base_tag}"; then
+            n=1
+            while git show-ref --tags --verify --quiet "refs/tags/${base_tag}-fix.${n}"; do
+              n=$((n + 1))
+            done
+            tag="${base_tag}-fix.${n}"
+            is_fix=true
+          else
+            tag="${base_tag}"
+            is_fix=false
+          fi
+
+          echo "base_version=${base_version}" >> "$GITHUB_OUTPUT"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "is_fix=${is_fix}" >> "$GITHUB_OUTPUT"
+
+      - name: Build standalone executable
+        run: uvx pycrucible -e . -o Office_Tweaks.exe
+
+      - name: Upload executable artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Office_Tweaks-${{ steps.verinfo.outputs.tag }}
+          path: Office_Tweaks.exe
+          if-no-files-found: error
+
+      - name: Create and push tag
+        shell: bash
+        env:
+          TAG: ${{ steps.verinfo.outputs.tag }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG" -m "$TAG"
+          git push origin "$TAG"
+
+      - name: Create GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.verinfo.outputs.tag }}
+          IS_FIX: ${{ steps.verinfo.outputs.is_fix }}
+        run: |
+          if [[ "$IS_FIX" == "true" ]]; then
+            title="${TAG} (fix)"
+          else
+            title="${TAG#v}"
+          fi
+
+          gh release create "$TAG" Office_Tweaks.exe \
+            --generate-notes \
+            --title "$title"

@@ -1,0 +1,122 @@
+Screen {
+    background: $surface;
+    color: $text;
+}
+
+#body {
+    padding: 0 1;
+}
+
+#directory-bar {
+    height: 3;
+}
+
+#directory-bar Input {
+    width: 1fr;
+    margin-right: 1;
+}
+
+.field-label {
+    width: auto;
+    padding: 1 1 0 0;
+    color: $text-muted;
+}
+
+#current-directory {
+    height: 1;
+    color: $accent;
+    text-style: bold;
+}
+
+#file-table {
+    height: 1fr;
+    min-height: 8;
+    border: round $primary;
+    margin-bottom: 1;
+}
+
+#operations {
+    height: 17;
+    border: round $panel;
+    margin-bottom: 1;
+}
+
+TabPane {
+    padding: 1;
+}
+
+.operation-row,
+.settings-row {
+    height: 3;
+    margin-top: 1;
+}
+
+.operation-row Button {
+    margin-right: 1;
+}
+
+.settings-row Input {
+    width: 1fr;
+    margin-right: 1;
+}
+
+.settings-row Select {
+    width: 28;
+    margin-right: 1;
+}
+
+#compress-images,
+#preview-deletion {
+    margin-top: 1;
+}
+
+#progress-row {
+    height: 3;
+}
+
+#operation-progress {
+    width: 1fr;
+    margin-right: 1;
+}
+
+#status {
+    width: 52;
+    content-align: right middle;
+    color: $text-muted;
+}
+
+DeleteConfirmationScreen {
+    align: center middle;
+}
+
+#delete-dialog {
+    width: 90;
+    max-width: 95%;
+    height: 80%;
+    padding: 1 2;
+    background: $panel;
+    border: thick $error;
+}
+
+#delete-title {
+    text-style: bold;
+    color: $error;
+    margin-bottom: 1;
+}
+
+#delete-files {
+    height: 1fr;
+    margin: 1 0;
+    padding: 1;
+    background: $surface;
+    border: round $primary;
+}
+
+.dialog-buttons {
+    height: 3;
+    align-horizontal: center;
+}
+
+.dialog-buttons Button {
+    margin: 0 1;
+}
