@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - main
+    tags:
+      - "v*"
     paths:
       - "src/**"
       - "pyproject.toml"
@@ -46,19 +48,29 @@ jobs:
         id: verinfo
         shell: bash
         run: |
-          base_version="$(uv run python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")"
-          base_tag="v${base_version}"
-
-          if git show-ref --tags --verify --quiet "refs/tags/${base_tag}"; then
-            n=1
-            while git show-ref --tags --verify --quiet "refs/tags/${base_tag}-fix.${n}"; do
-              n=$((n + 1))
-            done
-            tag="${base_tag}-fix.${n}"
-            is_fix=true
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            tag="${GITHUB_REF_NAME}"
+            base_version="${tag#v}"
+            if [[ "$tag" == *-fix.* ]]; then
+              is_fix=true
+            else
+              is_fix=false
+            fi
           else
-            tag="${base_tag}"
-            is_fix=false
+            base_version="$(uv run python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")"
+            base_tag="v${base_version}"
+
+            if git show-ref --tags --verify --quiet "refs/tags/${base_tag}"; then
+              n=1
+              while git show-ref --tags --verify --quiet "refs/tags/${base_tag}-fix.${n}"; do
+                n=$((n + 1))
+              done
+              tag="${base_tag}-fix.${n}"
+              is_fix=true
+            else
+              tag="${base_tag}"
+              is_fix=false
+            fi
           fi
 
           echo "base_version=${base_version}" >> "$GITHUB_OUTPUT"
@@ -76,6 +88,7 @@ jobs:
           if-no-files-found: error
 
       - name: Create and push tag
+        if: github.ref_type != 'tag'
         shell: bash
         env:
           TAG: ${{ steps.verinfo.outputs.tag }}
@@ -86,6 +99,7 @@ jobs:
           git push origin "$TAG"
 
       - name: Create GitHub Release
+        if: github.ref_type == 'tag'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}

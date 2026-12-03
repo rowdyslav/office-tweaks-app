@@ -1,9 +1,11 @@
 # Office_Tweaks
 
-Интерактивная TUI-утилита файловых операций на Python 3.15.2 и Textual. Работает с документами PDF/DOCX, пакетно сжимает изображения и безопасно удаляет файлы после предпросмотра.
+Утилита файловых операций с интерактивным TUI на Textual и неинтерактивным CLI на Cyclopts. Практическая работа №6, версия 2.0.0. Работает с документами PDF/DOCX, пакетно сжимает изображения, создаёт резервные копии и удаляет файлы по критериям.
 
 ## Возможности
 
+- Плоский CLI для одиночных и пакетных операций с кодами выхода 0/1.
+- Интерактивный TUI при запуске без аргументов или с `--interactive`.
 - Просмотр файлов текущего каталога с размером и датой изменения.
 - Смена рабочего каталога и множественное выделение строк в таблице.
 - Одиночная и пакетная конвертация PDF → DOCX.
@@ -19,6 +21,52 @@
 - Фоновые операции, общий прогресс-бар и уведомления об ошибках.
 
 Все операции по каталогу выполняются без рекурсии. Если строки не выделены, конвертация и сжатие применяются ко всем файлам подходящего типа в текущем каталоге. При смешанном выделении используются только файлы, подходящие для выбранной операции.
+
+## Пакетный CLI-режим
+
+Без аргументов или с `-i`/`--interactive` запускается привычный Textual TUI. Любая операция `pdf2docx`, `docx2pdf`, `compress_images` или `delete` переводит приложение в неинтерактивный CLI: дополнительные вопросы не задаются, Rich показывает прогресс и итоговую таблицу с режимом, целевым путём, числом успешных и ошибочных файлов, экономией места и временем выполнения.
+
+Операции взаимоисключающие. Успешное завершение возвращает код `0`; ошибка валидации, пути или обработки — код `1` без необработанного traceback. Все CLI-операции записываются в `office_tweaks.log`. Флаг `all` выбирает файлы только верхнего уровня `--workdir`, без рекурсии.
+
+| Флаг | Тип | Назначение |
+| --- | --- | --- |
+| `-i`, `--interactive` | `bool` | Запустить интерактивный TUI. |
+| `--pdf2docx` | `Path` или `all` | Конвертировать один PDF или все PDF в `--workdir`. |
+| `--docx2pdf` | `Path` или `all` | Конвертировать один DOCX или все DOCX в `--workdir`. |
+| `--compress-images` | `Path` или `all` | Сжать одно изображение или все JPEG/JPG/PNG/GIF в `--workdir`; требует `--quality`. |
+| `--delete` | `bool` | Удалить файлы по критерию без дополнительного подтверждения. |
+| `--workdir` | `Path` | Рабочий каталог, обязательный при выборе `all`. |
+| `--quality` | `int`, 1–100 | Качество сжатия изображений. |
+| `--delete-mode` | `startswith`, `endswith`, `contains`, `extension` | Критерий фильтрации удаляемых файлов. |
+| `--delete-pattern` | `str` | Префикс, суффикс, подстрока или расширение. |
+| `--delete-dir` | `Path` | Каталог поиска и удаления; обязателен с `--delete`. |
+| `--backup` | `bool` | Создать копии исходников в `backup/` перед обработкой или удалением. |
+| `--help`, `-h` | — | Показать справку Cyclopts. |
+| `--version` | — | Показать версию приложения. |
+
+Примеры через `uv`:
+
+```bash
+uv run office-tweaks --interactive
+uv run office-tweaks --pdf2docx document.pdf --backup
+uv run office-tweaks --pdf2docx all --workdir ./documents --backup
+uv run office-tweaks --docx2pdf document.docx
+uv run office-tweaks --docx2pdf all --workdir ./documents
+uv run office-tweaks --compress-images photo.jpg --quality 85
+uv run office-tweaks --compress-images all --workdir ./photos --quality 80 --backup
+uv run office-tweaks --delete --delete-mode extension --delete-pattern tmp --delete-dir ./scratch --backup
+```
+
+Те же плоские аргументы принимает собранный бинарник:
+
+```powershell
+.\Office_Tweaks.exe --pdf2docx all --workdir C:\Data\PDF --backup
+.\Office_Tweaks.exe --docx2pdf C:\Data\report.docx
+.\Office_Tweaks.exe --compress-images all --workdir C:\Data\Photos --quality 90
+.\Office_Tweaks.exe --delete --delete-mode contains --delete-pattern _old --delete-dir C:\Data\Scratch
+```
+
+CLI использует те же функции `converters.py`, `compressor.py`, `fs_manager.py` и `utils.py`, что и TUI. Резервные копии, имена результатов и отчёты не различаются между режимами.
 
 ## Конвертация документов
 
@@ -109,7 +157,8 @@ PyCrucible встраивает проект и `uv` в один исполня�
 ```text
 src/office_tweaks/
 ├── __init__.py       # Публичный API и версия
-├── __main__.py       # Запуск через python -m office_tweaks
+├── __main__.py       # Общий модульный entrypoint
+├── cli_parser.py     # Cyclopts CLI, валидация и Rich-сводки
 ├── tui.py            # Textual-приложение, workers и модальное окно
 ├── styles.tcss       # Внешние стили интерфейса
 ├── fs_manager.py     # Каталоги, поиск и безопасное удаление
@@ -132,9 +181,24 @@ uv run python -c "import office_tweaks"
 
 В проекте намеренно нет `pytest` и каталога `tests/`.
 
+## Ветки и релизы практических работ
+
+| Ветка / тег | Содержимое |
+| --- | --- |
+| `main`, релиз `v2.0.0` | Практическая работа №6: TUI и полноценный пакетный CLI на Cyclopts. |
+| `practice-5`, тег `v1.0.0` | Архив Практической работы №5: интерактивная TUI-версия без CLI. |
+
+Архивный аннотированный тег `v1.0.0` фиксирует исходное состояние до разработки CLI. Переключение между версиями:
+
+```bash
+git switch main
+git switch practice-5
+git show v1.0.0
+```
+
 ## CI/CD
 
-Workflow `.github/workflows/build.yml` запускается при `push` в `main`, который меняет входы сборки (`src/**`, `pyproject.toml`, `uv.lock`, `.python-version` или сам workflow), а также вручную через `workflow_dispatch`. Изменения только README и другой документации сборку не запускают. Workflow проверяет Ruff на `windows-latest`, собирает `Office_Tweaks.exe`, загружает его как артефакт и создаёт GitHub Release.
+Workflow `.github/workflows/build.yml` запускается при изменении входов сборки в `main`, при пушах тегов `v*` и вручную через `workflow_dispatch`. Ветка `practice-5` не входит в триггеры и остаётся архивной. Каждый запуск проверяет Ruff на `windows-latest`, собирает `Office_Tweaks.exe` и загружает артефакт. Запуск для `main` определяет и публикует следующий тег; последующий tag-trigger собирает именно этот тег и создаёт GitHub Release без повторного создания `fix.N`.
 
 Версия и тег определяются автоматически по `project.version` в `pyproject.toml` и существующим тегам:
 
@@ -143,7 +207,7 @@ Workflow `.github/workflows/build.yml` запускается при `push` в `
 - для обычных исправлений версию можно не менять;
 - для нового полноценного релиза нужно увеличить `project.version`, обновить lockfile командой `uv lock` и закоммитить оба файла.
 
-Тег и Release создаёт сам workflow через `GITHUB_TOKEN`; вручную публиковать теги не требуется.
+Теги и Release создаются workflow через `GITHUB_TOKEN`; вручную дублировать их не требуется. Для публикации локальной архивной ветки без изменения `main` используется `git push -u origin practice-5`.
 
 ## Автор
 
