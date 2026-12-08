@@ -69,7 +69,10 @@ def _resize_image(image: Image.Image, scale: float | None) -> Image.Image:
     """Уменьшает стороны изображения с качественной передискретизацией."""
     if scale is None or scale == 1:
         return image
-    dimensions = tuple(max(1, round(size * scale)) for size in image.size)
+    dimensions = (
+        max(1, round(image.width * scale)),
+        max(1, round(image.height * scale)),
+    )
     return image.resize(dimensions, Image.Resampling.LANCZOS)
 
 

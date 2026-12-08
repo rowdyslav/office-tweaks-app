@@ -13,7 +13,6 @@ from docx import Document
 from docx.document import Document as DocumentObject
 from docx2pdf import convert as docx2pdf_convert
 from fpdf import FPDF
-from pdf2docx import Converter
 
 from .exceptions import ConversionError
 
@@ -47,6 +46,14 @@ def _destination_for(source: Path, extension: str) -> Path:
 
 def convert_pdf_to_docx(source: Path) -> Path:
     """Конвертирует один PDF в DOCX рядом с исходным файлом."""
+    try:
+        from pdf2docx import Converter
+    except ImportError as error:
+        raise ConversionError(
+            "Для конвертации PDF → DOCX требуется библиотека pdf2docx. "
+            "Установите её командой: uv pip install pdf2docx"
+        ) from error
+
     resolved = _validate_source(source, ".pdf")
     destination = _destination_for(resolved, ".docx")
     converter: Converter | None = None

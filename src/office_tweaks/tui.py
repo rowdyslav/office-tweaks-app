@@ -8,7 +8,7 @@ from typing import ClassVar
 
 from textual import on, work
 from textual.app import App, ComposeResult
-from textual.binding import Binding
+from textual.binding import Binding, BindingType
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import (
@@ -55,7 +55,7 @@ type BackgroundOperation = Callable[[ProgressCallback], str]
 class DeleteConfirmationScreen(ModalScreen[bool]):
     """Модальное подтверждение удаления конкретного предпросмотра."""
 
-    BINDINGS: ClassVar[list[Binding]] = [Binding("escape", "cancel", "Отмена")]
+    BINDINGS: ClassVar[list[BindingType]] = [Binding("escape", "cancel", "Отмена")]
 
     def __init__(self, preview: DeletionPreview) -> None:
         super().__init__()
@@ -92,7 +92,7 @@ class DeleteConfirmationScreen(ModalScreen[bool]):
 class RestoreConfirmationScreen(ModalScreen[bool]):
     """Подтверждает восстановление и замену одноимённых файлов."""
 
-    BINDINGS: ClassVar[list[Binding]] = [Binding("escape", "cancel", "Отмена")]
+    BINDINGS: ClassVar[list[BindingType]] = [Binding("escape", "cancel", "Отмена")]
 
     def __init__(self, backups: tuple[Path, ...]) -> None:
         super().__init__()
@@ -133,7 +133,7 @@ class OfficeTweaksApp(App[None]):
     CSS = files("office_tweaks").joinpath("styles.tcss").read_text(encoding="utf-8")
     TITLE = "Office_Tweaks"
     SUB_TITLE = "Файловые операции"
-    BINDINGS: ClassVar[list[Binding]] = [
+    BINDINGS: ClassVar[list[BindingType]] = [
         Binding("ctrl+q", "quit", "Выход"),
         Binding("f5", "refresh", "Обновить"),
     ]
@@ -500,7 +500,9 @@ class OfficeTweaksApp(App[None]):
             callback=lambda confirmed: self._deletion_confirmed(confirmed, preview),
         )
 
-    def _deletion_confirmed(self, confirmed: bool, preview: DeletionPreview) -> None:
+    def _deletion_confirmed(
+        self, confirmed: bool | None, preview: DeletionPreview
+    ) -> None:
         if confirmed:
             self._start_operation(
                 lambda progress: self._deletion_task(preview, progress)
@@ -511,10 +513,30 @@ class OfficeTweaksApp(App[None]):
     def _deletion_task(
         self, preview: DeletionPreview, progress: ProgressCallback
     ) -> str:
-        deleted = delete_files(preview, progress)
-        for result in deleted:
-            self._operation_logger.info(result.status)
-        return f"Удалено файлов: {len(deleted)}"
+        deleted_count = 0
+        failed_count = 0
+        messages: list[str] = []
+        total = len(preview.files)
+        for index, info in enumerate(preview.files, start=1):
+            single_preview = DeletionPreview(preview.directory, (info,), info.size)
+            try:
+                deleted = delete_files(single_preview)
+            except OfficeTweaksError as error:
+                failed_count += 1
+                message = f"Ошибка: {info.path.name}: {error}"
+                self._operation_logger.error(message)
+                messages.append(message)
+            else:
+                for result in deleted:
+                    deleted_count += 1
+                    self._operation_logger.info(result.status)
+                    messages.append(
+                        f"Удалён: {result.path.name} ({self.format_size(result.size)})"
+                    )
+            finally:
+                progress(index, total)
+        summary = f"Удалено файлов: {deleted_count} | Ошибок: {failed_count}"
+        return "\n".join((summary, *messages))
 
     def _preview_restore(self) -> None:
         """Показывает набор резервных копий перед восстановлением."""
@@ -530,7 +552,7 @@ class OfficeTweaksApp(App[None]):
             RestoreConfirmationScreen(backups), callback=self._restore_confirmed
         )
 
-    def _restore_confirmed(self, confirmed: bool) -> None:
+    def _restore_confirmed(self, confirmed: bool | None) -> None:
         """Запускает восстановление только после подтверждения."""
         if confirmed:
             self._start_operation(self._restore_task)
